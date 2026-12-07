@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -14,7 +14,9 @@ import {
   MockAIProvider,
 } from '@ai-vathi/shared';
 import { useSession } from '../../../stores/session';
+import { useLibrary } from '../../../stores/library';
 import { useI18n } from '../../../hooks/useI18n';
+import { askDocumentQuestion } from '../../../services/apiClient';
 import { Palette, Radii, Typography } from '../../../theme/tokens';
 import { ScreenContainer } from '../../../components/common/ScreenContainer';
 import { FormattedText } from '../../../components/common/FormattedText';
@@ -43,15 +45,78 @@ function buildLessonSuggestedQuestions(lesson: Lesson, isTamil: boolean): string
 export default function AskVathiScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { currentLesson, qaByLessonId, appendLessonQA, setActiveStepIndex } = useSession();
+  const { currentLesson, qaByLessonId, appendLessonQA, setActiveStepIndex, activeStepIndex } =
+    useSession();
+  const { findStoredLessonById, openStoredLesson } = useLibrary();
   const { isTamil } = useI18n();
 
   const [questionText, setQuestionText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isAnswering, setIsAnswering] = useState(false);
 
-  const lesson = currentLesson && currentLesson.id === id ? currentLesson : null;
+  const storedMatch =
+    !currentLesson || currentLesson.id !== id
+      ? id
+        ? findStoredLessonById(id)
+        : null
+      : null;
+
+  useEffect(() => {
+    if (storedMatch && (!currentLesson || currentLesson.id !== id)) {
+      openStoredLesson(storedMatch.lesson, storedMatch.quiz, storedMatch.plan);
+    }
+  }, [storedMatch, currentLesson, id, openStoredLesson]);
+
+  const lesson =
+    currentLesson && currentLesson.id === id ? currentLesson : storedMatch?.lesson ?? null;
   const qnaList = lesson ? qaByLessonId[lesson.id] || [] : [];
+
+  const quickActions = useMemo(() => {
+    if (!lesson) return [];
+    const activeStep = lesson.steps[activeStepIndex] || lesson.steps[0];
+    const stepRef = activeStep?.title || lesson.detectedConcept;
+    return isTamil
+      ? [
+          {
+            label: 'இந்தப் பகுதியை விளக்கு',
+            prompt: `படி "${stepRef}" என்பதை மீண்டும் எளிமையாக விளக்கவும்.`,
+          },
+          {
+            label: 'மற்றொரு உதாரணம் தா',
+            prompt: `"${lesson.detectedConcept}" என்பதற்கு மற்றுமொரு அன்றாட உதாரணம் தருக.`,
+          },
+          {
+            label: 'இன்னும் எளிமையாக விளக்கு',
+            prompt: `"${lesson.detectedConcept}" கருத்தை மிக எளிய வார்த்தைகளில் விளக்கவும்.`,
+          },
+          {
+            label: 'இது ஏன் நிகழ்கிறது?',
+            prompt: `"${lesson.detectedConcept}" ஏன் இவ்வாறு செயல்படுகிறது?`,
+          },
+        ]
+      : [
+          {
+            label: 'Explain this part',
+            prompt: `Explain "${stepRef}" in this lesson clearly.`,
+          },
+          {
+            label: 'Give another example',
+            prompt: `Give another everyday example of ${lesson.detectedConcept}.`,
+          },
+          {
+            label: 'Explain in simpler language',
+            prompt: `Explain ${lesson.detectedConcept} in simpler language.`,
+          },
+          {
+            label: 'Explain in Tamil',
+            prompt: `Explain ${lesson.detectedConcept} in Tamil.`,
+          },
+          {
+            label: 'Why does this happen?',
+            prompt: `Why does ${lesson.detectedConcept} happen this way?`,
+          },
+        ];
+  }, [lesson, activeStepIndex, isTamil]);
 
   const suggestedQuestions = useMemo(() => {
     if (!lesson) return [];
@@ -91,16 +156,39 @@ export default function AskVathiScreen() {
     setIsAnswering(true);
 
     try {
-      const provider = new MockAIProvider();
       const history = qnaList.map((item) => ({ question: item.question, answer: item.answer }));
-      const response = await provider.answerQuestion(lesson, trimmed, history);
+      if (lesson.citations && lesson.citations.length > 0) {
+        const docIds = Array.from(new Set(lesson.citations.map((c) => c.documentId)));
+        const ragRes = await askDocumentQuestion({
+          question: trimmed,
+          scope: { mode: 'document', documentIds: docIds },
+          language: lesson.language,
+          classLevel: lesson.classLevel,
+          board: lesson.board as 'cbse' | 'tn_state',
+          history: history.slice(-4),
+        });
+        const srcSuffix =
+          ragRes.answer.citations.length > 0
+            ? `\n\nSources: ${ragRes.answer.citations
+                .map((c) => `${c.documentTitle}${c.pageStart ? ` (p.${c.pageStart})` : ''}`)
+                .join(' · ')}`
+            : '';
+        appendLessonQA(lesson.id, {
+          id: `${Date.now()}`,
+          question: trimmed,
+          answer: `${ragRes.answer.directAnswer}${srcSuffix}`,
+        });
+      } else {
+        const provider = new MockAIProvider();
+        const response = await provider.answerQuestion(lesson, trimmed, history);
 
-      appendLessonQA(lesson.id, {
-        id: `${Date.now()}`,
-        question: trimmed,
-        answer: response.answer,
-        relatedStepOrder: response.relatedStepOrder,
-      });
+        appendLessonQA(lesson.id, {
+          id: `${Date.now()}`,
+          question: trimmed,
+          answer: response.answer,
+          relatedStepOrder: response.relatedStepOrder,
+        });
+      }
     } catch {
       appendLessonQA(lesson.id, {
         id: `${Date.now()}`,
@@ -150,14 +238,31 @@ export default function AskVathiScreen() {
         <Text style={[styles.contextConcept, isTamil && styles.textTamil]} numberOfLines={2}>
           {lesson.detectedConcept}
         </Text>
+        {lesson.citations && lesson.citations.length > 0 ? (
+          <TouchableOpacity
+            style={styles.switchDocScopeBtn}
+            onPress={() =>
+              router.push({
+                pathname: '/(materials)/ask',
+                params: { docId: lesson.citations![0].documentId, mode: 'document' },
+              })
+            }
+          >
+            <Text style={styles.switchDocScopeText}>
+              {isTamil
+                ? 'முழு பாடநூல் & அத்தியாயங்களிலிருந்து கேள் →'
+                : 'Switch to Full Document & Chapter Scope →'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* Honest Local Engine Notice */}
       <View style={styles.devNotice}>
         <Text style={[styles.devNoticeText, isTamil && styles.textTamil]}>
           {isTamil
-            ? 'உள்ளமைந்த AI வாத்தி கற்றல் இயந்திரம் (மேம்பாட்டு முறை): தற்போதைய பாடத்தின் அடிப்படையில் பதிலளிக்கிறது.'
-            : 'Local Teaching Engine (Development Mode) · Answers are generated from your active lesson context.'}
+            ? 'உள்ளமைந்த AI வாத்தி கற்றல் இயந்திரம்: தற்போதைய பாடத்தின் அடிப்படையில் விளக்கங்கள் தருகிறது. முக்கியத் தேர்வுகளுக்கு பாடப்புத்தகம் மற்றும் ஆசிரியரின் வழிகாட்டலையும் பார்க்கவும்.'
+            : 'Local Teaching Engine · Explanations are generated from your active lesson context and should support—not replace—your textbook and teacher.'}
         </Text>
       </View>
 
@@ -220,6 +325,26 @@ export default function AskVathiScreen() {
                 : 'Ask question →'}
             </Text>
           </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Quick Clarification Actions */}
+      <View style={styles.quickSection}>
+        <Text style={styles.commonTag}>
+          {isTamil ? 'விரைவு உதவிகள்' : 'QUICK CLARIFICATIONS'}
+        </Text>
+        <View style={styles.quickWrap}>
+          {quickActions.map((qa, idx) => (
+            <TouchableOpacity
+              key={idx}
+              style={styles.quickChip}
+              activeOpacity={0.8}
+              disabled={isAnswering}
+              onPress={() => void handleAsk(qa.prompt)}
+            >
+              <Text style={styles.quickChipText}>{qa.label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
       </View>
 
@@ -584,5 +709,38 @@ const styles = StyleSheet.create({
     color: Palette.textPrimary,
     fontSize: 14,
     fontWeight: '600',
+  },
+  quickSection: {
+    marginBottom: 18,
+    gap: 8,
+  },
+  quickWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  quickChip: {
+    backgroundColor: Palette.brandLight,
+    borderWidth: 1,
+    borderColor: Palette.brandPrimary,
+    borderRadius: Radii.full,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+  },
+  quickChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#93C5FD',
+  },
+  switchDocScopeBtn: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: Palette.border,
+  },
+  switchDocScopeText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.success,
   },
 });

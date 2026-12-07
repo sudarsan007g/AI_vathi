@@ -41,7 +41,7 @@ export default function SelectLanguageScreen() {
       }
     }
 
-    router.replace('/(learn)/input');
+    router.replace('/');
   };
 
   return (

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  RefreshControlProps,
   ScrollView,
   ScrollViewInstance,
   StyleSheet,
@@ -20,6 +21,7 @@ interface ScreenContainerProps {
   style?: ViewStyle;
   keyboardVerticalOffset?: number;
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
 }
 
 export function ScreenContainer({
@@ -31,6 +33,7 @@ export function ScreenContainer({
   style,
   keyboardVerticalOffset = Platform.OS === 'ios' ? 88 : 0,
   scrollRef,
+  refreshControl,
 }: ScreenContainerProps) {
   const inner = scrollable ? (
     <ScrollView
@@ -40,6 +43,7 @@ export function ScreenContainer({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
+      refreshControl={refreshControl}
     >
       {children}
     </ScrollView>

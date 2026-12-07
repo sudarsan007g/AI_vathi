@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CitationReferenceSchema } from './document';
 import { VisualBlockSchema } from './visual';
 
 // --- Reusable sub-schemas ---
@@ -127,6 +128,9 @@ export const LessonSchema = z.object({
     simplificationCount: z.number().int().min(0).default(0),
     prerequisiteConcepts: z.array(z.string()).optional(),
   }),
+
+  groundingMode: z.enum(['document_grounded', 'general_knowledge']).optional(),
+  citations: z.array(CitationReferenceSchema).optional(),
 });
 
 export type Lesson = z.infer<typeof LessonSchema>;

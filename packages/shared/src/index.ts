@@ -5,6 +5,7 @@ export * from './constants/languages';
 export * from './constants/visual-types';
 export * from './constants/teaching-strategies';
 export * from './constants/input-limits';
+export * from './constants/documents';
 
 export * from './schemas/input';
 export * from './schemas/classification';
@@ -17,6 +18,8 @@ export * from './schemas/adaptive';
 export * from './schemas/pipeline';
 export * from './schemas/follow-up';
 export * from './schemas/benchmark';
+export * from './schemas/document';
+export * from './rag/citation-validator';
 
 export * from './types';
 
@@ -30,3 +33,4 @@ export * from './adaptive';
 
 export * from './i18n/en';
 export * from './i18n/ta';
+export * from './utils/learning-helpers';

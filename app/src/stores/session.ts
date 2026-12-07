@@ -11,6 +11,7 @@ import {
   AdaptiveExplanationSession,
   AdaptiveExplanationSessionSchema,
   AdaptiveMode,
+  AskScope,
   StageDiagnostic,
   StageDiagnosticSchema,
   AdaptedStep,
@@ -31,6 +32,8 @@ export interface PendingLessonInput {
   classLevel: ValidClassLevel;
   board: ValidBoardId;
   language: ValidLanguage;
+  documentScope?: AskScope;
+  documentScopeLabel?: string;
 }
 
 export interface SessionState {

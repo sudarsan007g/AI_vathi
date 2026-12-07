@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Ellipse, Line, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import { GeometryFigureConfig } from '@ai-vathi/shared';
-import { Palette, Typography, Radii } from '../../../theme/tokens';
+import { Palette, Radii, Typography } from '../../../theme/tokens';
 import { useI18n } from '../../../hooks/useI18n';
 
 interface Props {
@@ -57,6 +58,159 @@ export function GeometryFigureContainer({ config, caption }: Props) {
   const labels = config.labels || {};
   const info = FIGURE_SUMMARY[config.figureType];
 
+  const renderSvgFigure = () => {
+    switch (config.figureType) {
+      case 'circle':
+      case 'sphere': {
+        const radiusVal = dimensions.radius ?? dimensions.r ?? 'r';
+        return (
+          <Svg width="100%" height={150} viewBox="0 0 260 150">
+            <Circle
+              cx={130}
+              cy={75}
+              r={52}
+              fill="rgba(56, 189, 248, 0.12)"
+              stroke={Palette.subjectMath}
+              strokeWidth={2.5}
+            />
+            {config.figureType === 'sphere' ? (
+              <Ellipse
+                cx={130}
+                cy={75}
+                rx={52}
+                ry={18}
+                fill="none"
+                stroke={Palette.subjectMath}
+                strokeWidth={1.5}
+                strokeDasharray="4,4"
+              />
+            ) : null}
+            <Line
+              x1={130}
+              y1={75}
+              x2={182}
+              y2={75}
+              stroke={Palette.warning}
+              strokeWidth={2}
+            />
+            <Circle cx={130} cy={75} r={3.5} fill={Palette.textPrimary} />
+            <SvgText x={152} y={67} fill={Palette.textPrimary} fontSize={12} fontWeight="bold">
+              r = {radiusVal}
+            </SvgText>
+          </Svg>
+        );
+      }
+
+      case 'rectangle':
+      case 'quadrilateral': {
+        const lenVal = dimensions.length ?? dimensions.base ?? 'l';
+        const brdVal = dimensions.breadth ?? dimensions.width ?? dimensions.height ?? 'b';
+        return (
+          <Svg width="100%" height={145} viewBox="0 0 260 145">
+            {config.figureType === 'quadrilateral' ? (
+              <Polygon
+                points="55,30 215,38 195,112 40,108"
+                fill="rgba(56, 189, 248, 0.12)"
+                stroke={Palette.subjectMath}
+                strokeWidth={2.5}
+              />
+            ) : (
+              <>
+                <Rect
+                  x={45}
+                  y={28}
+                  width={170}
+                  height={82}
+                  rx={3}
+                  fill="rgba(56, 189, 248, 0.12)"
+                  stroke={Palette.subjectMath}
+                  strokeWidth={2.5}
+                />
+                <Rect x={45} y={98} width={12} height={12} fill="none" stroke={Palette.warning} strokeWidth={1.5} />
+              </>
+            )}
+            <SvgText x={130} y={128} fill={Palette.textPrimary} fontSize={12} fontWeight="bold" textAnchor="middle">
+              l = {lenVal}
+            </SvgText>
+            <SvgText x={225} y={74} fill={Palette.warning} fontSize={12} fontWeight="bold">
+              b = {brdVal}
+            </SvgText>
+          </Svg>
+        );
+      }
+
+      case 'cylinder': {
+        const rVal = dimensions.radius ?? dimensions.r ?? 'r';
+        const hVal = dimensions.height ?? dimensions.h ?? 'h';
+        return (
+          <Svg width="100%" height={155} viewBox="0 0 260 155">
+            <Ellipse
+              cx={120}
+              cy={34}
+              rx={52}
+              ry={14}
+              fill="rgba(56, 189, 248, 0.18)"
+              stroke={Palette.subjectMath}
+              strokeWidth={2.2}
+            />
+            <Line x1={68} y1={34} x2={68} y2={116} stroke={Palette.subjectMath} strokeWidth={2.2} />
+            <Line x1={172} y1={34} x2={172} y2={116} stroke={Palette.subjectMath} strokeWidth={2.2} />
+            <Ellipse
+              cx={120}
+              cy={116}
+              rx={52}
+              ry={14}
+              fill="rgba(56, 189, 248, 0.08)"
+              stroke={Palette.subjectMath}
+              strokeWidth={2.2}
+            />
+            <Line x1={120} y1={34} x2={172} y2={34} stroke={Palette.warning} strokeWidth={1.8} />
+            <SvgText x={144} y={29} fill={Palette.textPrimary} fontSize={11} fontWeight="bold">
+              r={rVal}
+            </SvgText>
+            <SvgText x={182} y={78} fill={Palette.warning} fontSize={12} fontWeight="bold">
+              h = {hVal}
+            </SvgText>
+          </Svg>
+        );
+      }
+
+      case 'triangle':
+      default: {
+        const baseVal = dimensions.base ?? dimensions.b ?? 'b';
+        const hVal = dimensions.height ?? dimensions.h ?? 'h';
+        return (
+          <Svg width="100%" height={155} viewBox="0 0 260 155">
+            <Polygon
+              points="40,122 220,122 142,26"
+              fill="rgba(56, 189, 248, 0.14)"
+              stroke={Palette.subjectMath}
+              strokeWidth={2.5}
+            />
+            {/* Altitude line */}
+            <Line
+              x1={142}
+              y1={26}
+              x2={142}
+              y2={122}
+              stroke={Palette.warning}
+              strokeWidth={2}
+              strokeDasharray="5,4"
+            />
+            {/* Right-angle marker */}
+            <Rect x={142} y={110} width={12} height={12} fill="none" stroke={Palette.warning} strokeWidth={1.5} />
+            <SvgText x={150} y={80} fill={Palette.warning} fontSize={12} fontWeight="bold">
+              h = {hVal}
+            </SvgText>
+            <SvgText x={130} y={142} fill={Palette.textPrimary} fontSize={12} fontWeight="bold" textAnchor="middle">
+              base (b) = {baseVal}
+            </SvgText>
+          </Svg>
+        );
+      }
+    }
+  };
+
   return (
     <View style={styles.container}>
       {caption ? <Text style={[styles.caption, isTamil && styles.textTamil]}>{caption}</Text> : null}
@@ -67,45 +221,12 @@ export function GeometryFigureContainer({ config, caption }: Props) {
             {isTamil ? info.titleTa : info.titleEn} {isTamil ? 'வடிவம்' : 'GEOMETRY'}
           </Text>
           <Text style={styles.coordinateBadge}>
-            {isTamil ? 'வடிவியல் மாதிரி' : 'EUCLIDEAN MODEL'}
+            {isTamil ? 'வடிவியல் மாதிரி' : 'SVG VECTOR MODEL'}
           </Text>
         </View>
 
         <View style={styles.figureCard}>
-          {/* Schematic diagram adapted to figureType */}
-          <View style={styles.schematicBox}>
-            {config.figureType === 'circle' || config.figureType === 'sphere' ? (
-              <View style={styles.circleShape}>
-                <View style={styles.radiusLine} />
-                <Text style={styles.shapeCenterLabel}>
-                  r = {dimensions.radius ?? dimensions.r ?? 'r'}
-                </Text>
-              </View>
-            ) : config.figureType === 'rectangle' || config.figureType === 'quadrilateral' ? (
-              <View style={styles.rectShape}>
-                <Text style={styles.shapeCenterLabel}>
-                  {dimensions.length ?? dimensions.base ?? 'l'} ×{' '}
-                  {dimensions.breadth ?? dimensions.width ?? dimensions.height ?? 'b'}
-                </Text>
-              </View>
-            ) : (
-              <>
-                <View style={styles.triangleApex}>
-                  <Text style={styles.vertexLabel}>Apex</Text>
-                </View>
-                <View style={styles.altitudeLine}>
-                  <Text style={styles.altitudeText}>
-                    h = {dimensions.height ?? dimensions.h ?? 'h'}
-                  </Text>
-                </View>
-                <View style={styles.triangleBase}>
-                  <Text style={styles.baseLabel}>
-                    Base (b = {dimensions.base ?? dimensions.b ?? 'b'})
-                  </Text>
-                </View>
-              </>
-            )}
-          </View>
+          <View style={styles.svgFrame}>{renderSvgFigure()}</View>
 
           <View style={styles.dimensionsSummary}>
             <Text style={styles.summaryTitle}>
@@ -177,7 +298,7 @@ const styles = StyleSheet.create({
   },
   figureType: {
     ...Typography.caption,
-    color: Palette.brandPrimary,
+    color: Palette.subjectMath,
     fontWeight: '700',
     letterSpacing: 0.6,
   },
@@ -190,139 +311,62 @@ const styles = StyleSheet.create({
   figureCard: {
     gap: 14,
   },
-  schematicBox: {
-    width: '100%',
-    height: 144,
-    backgroundColor: Palette.surfaceElevated,
-    borderRadius: Radii.sm,
+  svgFrame: {
+    backgroundColor: Palette.surfaceSubtle,
     borderWidth: 1,
     borderColor: Palette.border,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-  },
-  circleShape: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
-    borderWidth: 2,
-    borderColor: Palette.brandPrimary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 'auto',
-  },
-  radiusLine: {
-    width: '48%',
-    height: 2,
-    backgroundColor: Palette.warning,
-    alignSelf: 'flex-end',
-    marginBottom: 4,
-  },
-  rectShape: {
-    width: '78%',
-    height: 92,
-    borderWidth: 2,
-    borderColor: Palette.brandPrimary,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 'auto',
-  },
-  shapeCenterLabel: {
-    ...Typography.caption,
-    color: Palette.textPrimary,
-    fontWeight: '700',
-  },
-  triangleApex: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    backgroundColor: Palette.surface,
     borderRadius: Radii.sm,
-  },
-  vertexLabel: {
-    ...Typography.caption,
-    color: Palette.brandPrimary,
-    fontWeight: '700',
-    fontSize: 11,
-  },
-  altitudeLine: {
-    borderLeftWidth: 1,
-    borderLeftColor: Palette.warning,
-    borderStyle: 'dashed',
-    height: 54,
-    justifyContent: 'center',
-    paddingLeft: 8,
-  },
-  altitudeText: {
-    ...Typography.caption,
-    color: Palette.warning,
-    fontSize: 11,
-  },
-  triangleBase: {
-    width: '82%',
-    borderTopWidth: 2,
-    borderTopColor: Palette.brandPrimary,
+    padding: 8,
     alignItems: 'center',
-    paddingTop: 4,
-  },
-  baseLabel: {
-    ...Typography.caption,
-    color: Palette.textPrimary,
-    fontWeight: '600',
-    fontSize: 11,
   },
   dimensionsSummary: {
-    width: '100%',
+    gap: 8,
   },
   summaryTitle: {
-    ...Typography.caption,
-    color: Palette.textMuted,
     fontSize: 10,
-    fontWeight: '700',
-    marginBottom: 6,
-    letterSpacing: 0.5,
+    fontWeight: '800',
+    color: Palette.textMuted,
+    letterSpacing: 0.7,
   },
   dimRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 5,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
-  },
-  dimKey: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-    flexShrink: 0,
-  },
-  dimVal: {
-    ...Typography.caption,
-    color: Palette.textPrimary,
-    fontWeight: '600',
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  formulaCallout: {
-    marginTop: 10,
-    padding: 10,
+    alignItems: 'center',
     backgroundColor: Palette.surfaceElevated,
     borderRadius: Radii.sm,
-    borderLeftWidth: 2,
-    borderLeftColor: Palette.brandPrimary,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+  },
+  dimKey: {
+    fontSize: 12,
+    color: Palette.textSecondary,
+    fontWeight: '600',
+    textTransform: 'capitalize',
+  },
+  dimVal: {
+    fontSize: 13,
+    color: Palette.textPrimary,
+    fontWeight: '700',
+  },
+  formulaCallout: {
+    backgroundColor: Palette.brandLight,
+    borderLeftWidth: 3,
+    borderLeftColor: Palette.subjectMath,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: Radii.sm,
+    marginTop: 2,
   },
   formulaTag: {
-    ...Typography.caption,
-    color: Palette.textMuted,
     fontSize: 9,
-    fontWeight: '700',
+    fontWeight: '800',
+    color: Palette.subjectMath,
+    letterSpacing: 0.6,
+    marginBottom: 2,
   },
   formulaMath: {
-    ...Typography.body,
-    color: Palette.brandPrimary,
     fontSize: 13,
-    lineHeight: 19,
     fontWeight: '700',
-    marginTop: 2,
+    color: Palette.textPrimary,
   },
 });
