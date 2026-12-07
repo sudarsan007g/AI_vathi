@@ -1,0 +1,20 @@
+{
+  "name": "ai-vathi-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "app"
+  ],
+  "scripts": {
+    "start": "npm run start --workspace=app",
+    "android": "npm run android --workspace=app",
+    "ios": "npm run ios --workspace=app",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test:benchmarks": "npm run test:benchmarks --workspace=@ai-vathi/shared"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  }
+}
