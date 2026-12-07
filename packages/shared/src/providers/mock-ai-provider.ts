@@ -279,7 +279,7 @@ export class MockAIProvider implements AIProvider {
 
     const isTamil = context.language === 'ta';
     return {
-      id: 'plan-' + generateHexUuid().slice(0, 8),
+      id: generateHexUuid(),
       subject: classification.detectedSubject,
       strategyId: classification.suggestedStrategy || 'worked_examples',
       targetClass: context.classLevel,
@@ -625,10 +625,13 @@ export class MockAIProvider implements AIProvider {
     _history: Array<{ question: string; answer: string }>
   ): Promise<{ answer: string; relatedStepOrder?: number }> {
     const lowerQ = question.toLowerCase();
-    const isTamil = lesson.language === 'ta';
+    const wantsTamil = /\btamil\b|தமிழ்|தமிழில்/.test(lowerQ);
+    const isTamil = lesson.language === 'ta' || wantsTamil;
 
-    // 1. Match fixture sample Q&A using meaningful keyword overlap
-    const fixture = ALL_BENCHMARK_FIXTURES.find((f) => f.lesson.id === lesson.id);
+    // 1. Match fixture sample Q&A using meaningful keyword overlap (unless user explicitly requested Tamil translation)
+    const fixture = !wantsTamil
+      ? ALL_BENCHMARK_FIXTURES.find((f) => f.lesson.id === lesson.id)
+      : undefined;
     if (fixture?.sampleQA && fixture.sampleQA.length > 0) {
       const qWords = lowerQ.split(/\W+/).filter((w) => w.length > 3);
       let bestMatch: (typeof fixture.sampleQA)[number] | null = null;
@@ -671,25 +674,61 @@ export class MockAIProvider implements AIProvider {
       }
     }
 
-    // Check analogies/examples if student asks "example", "why", "real life", etc.
+    const asksAnother = /\b(another|more|different|second)\b|மற்றொரு|வேறொரு/.test(lowerQ);
     const asksExample = /\b(example|real|life|daily|use|apply)\b|உதாரணம்|நடைமுறை/.test(lowerQ);
-    const asksWhy = /\b(why|how|reason|explain|simpler)\b|ஏன்|எப்படி/.test(lowerQ);
+    const asksSimpler = /\b(simpler|simple|easy|easier|part|step)\b|எளிமையாக|எளிய|பகுதி/.test(lowerQ);
+    const asksWhy = /\b(why|how|reason|explain)\b|ஏன்|எப்படி/.test(lowerQ);
 
     const stepSummary =
       matchedStep?.blocks.find((b) => b.type === 'text')?.type === 'text'
         ? (matchedStep.blocks.find((b) => b.type === 'text') as { type: 'text'; content: string }).content
         : lesson.bigIdea.summary;
     const analogy = lesson.analogies?.[0];
-    const example = lesson.examples?.[0];
+    const example =
+      asksAnother && lesson.examples.length > 1 ? lesson.examples[1] : lesson.examples?.[0];
     const exampleText =
       example?.blocks.find((b) => b.type === 'text')?.type === 'text'
         ? (example.blocks.find((b) => b.type === 'text') as { type: 'text'; content: string }).content
         : '';
 
+    if (wantsTamil && lesson.language === 'en') {
+      const tamilSubjectMap: Record<string, string> = {
+        mathematics: 'கணிதம்',
+        physics: 'இயற்பியல்',
+        chemistry: 'வேதியியல்',
+        biology: 'உயிரியல்',
+        history: 'வரலாறு',
+        geography: 'புவியியல்',
+        literature: 'இலக்கியம்',
+        grammar: 'இலக்கணம்',
+      };
+      const taSubject = tamilSubjectMap[lesson.detectedSubject] || lesson.detectedSubject;
+      return {
+        answer:
+          `தமிழ் விளக்கம் (${taSubject} — "${lesson.detectedConcept}"):\n\n` +
+          `இந்தப் பாடத்தின் முக்கியக் கருத்து: ${lesson.bigIdea.title}.\n\n` +
+          `சுருக்கமாகப் புரிந்துகொள்ள: ${lesson.bigIdea.summary}` +
+          (analogy
+            ? `\n\nஎளிய உவமை (${analogy.analogy}): ${analogy.explanation}`
+            : '') +
+          `\n\nமேலும் விவரங்களுக்குப் பாடத்தின் படி ${matchedStep?.order || 1}-ஐப் பார்க்கவும்.`,
+        relatedStepOrder: matchedStep?.order || 1,
+      };
+    }
+
     if (isTamil) {
-      if (asksExample && exampleText) {
+      if (asksExample && (exampleText || lesson.realWorldConnection)) {
         return {
-          answer: `"${lesson.detectedConcept}" பாடத்திற்கான நடைமுறை உதாரணம் (${example?.title}): ${exampleText}`,
+          answer:
+            asksAnother && lesson.realWorldConnection
+              ? `"${lesson.detectedConcept}" என்பதற்கான மற்றுமொரு நடைமுறை உதாரணம்: ${lesson.realWorldConnection}`
+              : `"${lesson.detectedConcept}" பாடத்திற்கான உதாரணம் (${example?.title}): ${exampleText}`,
+          relatedStepOrder: matchedStep?.order || 1,
+        };
+      }
+      if (asksSimpler && analogy) {
+        return {
+          answer: `"${lesson.detectedConcept}" என்பதை மிக எளிமையாகப் புரிந்துகொள்ள:\n\nஉவமை — ${analogy.analogy}: ${analogy.explanation}\n\nசுருக்கமாக: ${lesson.bigIdea.summary}`,
           relatedStepOrder: matchedStep?.order || 1,
         };
       }
@@ -705,9 +744,24 @@ export class MockAIProvider implements AIProvider {
       };
     }
 
-    if (asksExample && exampleText) {
+    if (asksExample && (exampleText || lesson.realWorldConnection)) {
+      if (asksAnother && lesson.examples.length <= 1 && lesson.realWorldConnection) {
+        return {
+          answer: `Here is another way "${lesson.detectedConcept}" appears in real life: ${lesson.realWorldConnection}`,
+          relatedStepOrder: matchedStep?.order || 1,
+        };
+      }
       return {
         answer: `Here is how "${lesson.detectedConcept}" works in practice (${example?.title}): ${exampleText}`,
+        relatedStepOrder: matchedStep?.order || 1,
+      };
+    }
+
+    if (asksSimpler) {
+      return {
+        answer:
+          `In simple terms, "${lesson.detectedConcept}" means: ${lesson.bigIdea.summary}` +
+          (analogy ? `\n\nThink of "${analogy.analogy}": ${analogy.explanation}` : ''),
         relatedStepOrder: matchedStep?.order || 1,
       };
     }

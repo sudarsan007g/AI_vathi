@@ -1,15 +1,21 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
-  VisualBlock,
-  ForceArrowDiagramConfigSchema,
-  GeometryFigureConfigSchema,
+  BarChartConfigSchema,
+  BiologicalProcessConfigSchema,
+  CauseEffectConfigSchema,
   ChemicalEquationConfigSchema,
   ComparisonTableConfigSchema,
-  TimelineConfigSchema,
-  BiologicalProcessConfigSchema,
   CoordinateGraphConfigSchema,
+  FlowDiagramConfigSchema,
+  ForceArrowDiagramConfigSchema,
+  GeometryFigureConfigSchema,
+  NumberLineConfigSchema,
+  TimelineConfigSchema,
+  VennDiagramConfigSchema,
+  VisualBlock,
 } from '@ai-vathi/shared';
+import { z } from 'zod';
 import { ForceArrowDiagramContainer } from './containers/ForceArrowDiagramContainer';
 import { GeometryFigureContainer } from './containers/GeometryFigureContainer';
 import { ChemicalEquationContainer } from './containers/ChemicalEquationContainer';
@@ -17,7 +23,132 @@ import { ComparisonTableContainer } from './containers/ComparisonTableContainer'
 import { TimelineContainer } from './containers/TimelineContainer';
 import { BiologicalProcessContainer } from './containers/BiologicalProcessContainer';
 import { CoordinateGraphContainer } from './containers/CoordinateGraphContainer';
+import { NumberLineContainer } from './containers/NumberLineContainer';
+import { BarChartContainer } from './containers/BarChartContainer';
+import { FlowDiagramContainer } from './containers/FlowDiagramContainer';
+import { CauseEffectContainer } from './containers/CauseEffectContainer';
+import { VennDiagramContainer } from './containers/VennDiagramContainer';
 import { FallbackVisualContainer } from './containers/FallbackVisualContainer';
+
+/**
+ * Contract for registering visual diagram renderers (static SVG, interactive diagrams,
+ * or future validated visual modules). Every entry validates config with Zod before rendering.
+ */
+export interface VisualRendererEntry<T = unknown> {
+  schema: z.ZodType<T>;
+  render: (config: T, caption?: string) => React.ReactNode;
+}
+
+const VISUAL_RENDERERS: Partial<Record<VisualBlock['visualType'], VisualRendererEntry>> = {
+  force_arrow_diagram: {
+    schema: ForceArrowDiagramConfigSchema,
+    render: (config, caption) => (
+      <ForceArrowDiagramContainer
+        config={config as z.infer<typeof ForceArrowDiagramConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  geometry_figure: {
+    schema: GeometryFigureConfigSchema,
+    render: (config, caption) => (
+      <GeometryFigureContainer
+        config={config as z.infer<typeof GeometryFigureConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  chemical_equation: {
+    schema: ChemicalEquationConfigSchema,
+    render: (config, caption) => (
+      <ChemicalEquationContainer
+        config={config as z.infer<typeof ChemicalEquationConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  comparison_table: {
+    schema: ComparisonTableConfigSchema,
+    render: (config, caption) => (
+      <ComparisonTableContainer
+        config={config as z.infer<typeof ComparisonTableConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  timeline: {
+    schema: TimelineConfigSchema,
+    render: (config, caption) => (
+      <TimelineContainer
+        config={config as z.infer<typeof TimelineConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  biological_process: {
+    schema: BiologicalProcessConfigSchema,
+    render: (config, caption) => (
+      <BiologicalProcessContainer
+        config={config as z.infer<typeof BiologicalProcessConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  coordinate_graph: {
+    schema: CoordinateGraphConfigSchema,
+    render: (config, caption) => (
+      <CoordinateGraphContainer
+        config={config as z.infer<typeof CoordinateGraphConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  number_line: {
+    schema: NumberLineConfigSchema,
+    render: (config, caption) => (
+      <NumberLineContainer
+        config={config as z.infer<typeof NumberLineConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  bar_chart: {
+    schema: BarChartConfigSchema,
+    render: (config, caption) => (
+      <BarChartContainer
+        config={config as z.infer<typeof BarChartConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  flow_diagram: {
+    schema: FlowDiagramConfigSchema,
+    render: (config, caption) => (
+      <FlowDiagramContainer
+        config={config as z.infer<typeof FlowDiagramConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  cause_effect: {
+    schema: CauseEffectConfigSchema,
+    render: (config, caption) => (
+      <CauseEffectContainer
+        config={config as z.infer<typeof CauseEffectConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+  venn_diagram: {
+    schema: VennDiagramConfigSchema,
+    render: (config, caption) => (
+      <VennDiagramContainer
+        config={config as z.infer<typeof VennDiagramConfigSchema>}
+        caption={caption}
+      />
+    ),
+  },
+};
 
 interface Props {
   block: VisualBlock;
@@ -25,71 +156,26 @@ interface Props {
 
 export function VisualDispatcher({ block }: Props) {
   const { visualType, config, caption } = block;
+  const entry = VISUAL_RENDERERS[visualType];
 
-  const renderContent = () => {
-    switch (visualType) {
-      case 'force_arrow_diagram': {
-        const parsed = ForceArrowDiagramConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <ForceArrowDiagramContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      case 'geometry_figure': {
-        const parsed = GeometryFigureConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <GeometryFigureContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      case 'chemical_equation': {
-        const parsed = ChemicalEquationConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <ChemicalEquationContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      case 'comparison_table': {
-        const parsed = ComparisonTableConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <ComparisonTableContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      case 'timeline': {
-        const parsed = TimelineConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <TimelineContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      case 'biological_process': {
-        const parsed = BiologicalProcessConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <BiologicalProcessContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      case 'coordinate_graph': {
-        const parsed = CoordinateGraphConfigSchema.safeParse(config);
-        return parsed.success ? (
-          <CoordinateGraphContainer config={parsed.data} caption={caption} />
-        ) : (
-          <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
-        );
-      }
-      default:
-        return <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />;
-    }
-  };
+  if (!entry) {
+    return (
+      <View style={styles.wrapper}>
+        <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
+      </View>
+    );
+  }
 
-  return <View style={styles.wrapper}>{renderContent()}</View>;
+  const parsed = entry.schema.safeParse(config);
+  return (
+    <View style={styles.wrapper}>
+      {parsed.success ? (
+        entry.render(parsed.data, caption)
+      ) : (
+        <FallbackVisualContainer visualType={visualType} config={config} caption={caption} />
+      )}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

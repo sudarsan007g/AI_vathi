@@ -15,8 +15,14 @@ ios/
 
 # Environment
 .env
-.env.local
-.env.production
+.env.*
+!.env.example
+
+# Backend local private storage & SQLite DB
+packages/server/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
 # Logs
 npm-debug.log*

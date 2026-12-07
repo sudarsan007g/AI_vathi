@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { PipelineStageName } from '@ai-vathi/shared';
 import { setCurrentLesson, useSession } from '../../stores/session';
+import { recordLessonOpened } from '../../stores/library';
 import { useI18n } from '../../hooks/useI18n';
 import { executeTeachingPipeline } from '../../services/teachingService';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
@@ -13,7 +20,10 @@ function mapPipelineStageToStep(stage: PipelineStageName): number {
     case 'INPUT_SANITIZATION':
     case 'SAFETY_VALIDATION':
     case 'CONTENT_CLASSIFICATION':
+    case 'DOCUMENT_SCOPE':
       return 0;
+    case 'RAG_RETRIEVAL':
+    case 'EVIDENCE_VALIDATION':
     case 'CURRICULUM_CONTEXT':
     case 'STRATEGY_SELECTION':
     case 'TEACHING_PLAN':
@@ -22,6 +32,7 @@ function mapPipelineStageToStep(stage: PipelineStageName): number {
       return 2;
     case 'EDUCATIONAL_VALIDATION':
     case 'QUIZ_GENERATION':
+    case 'CITATION_VALIDATION':
     case 'DELIVERY':
       return 3;
   }
@@ -36,6 +47,14 @@ export default function LoadingLessonScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [attemptCount, setAttemptCount] = useState(0);
   const hasStartedRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const stageLabels = [
     t.learn.loading.step1,
@@ -58,10 +77,22 @@ export default function LoadingLessonScreen() {
     setCurrentStage(0);
 
     try {
-      const execution = await executeTeachingPipeline(pendingInput, (stage) => {
-        setCurrentStage(mapPipelineStageToStep(stage));
+      // Allow the native Stack push animation into Loading to settle before replacing,
+      // preventing Fabric SurfaceMountingManager addViewAt races on Android.
+      const waitForTransition = new Promise<void>((resolve) => {
+        setTimeout(resolve, 550);
       });
 
+      const [execution] = await Promise.all([
+        executeTeachingPipeline(pendingInput, (stage) => {
+          if (isMountedRef.current) {
+            setCurrentStage(mapPipelineStageToStep(stage));
+          }
+        }),
+        waitForTransition,
+      ]);
+
+      if (!isMountedRef.current) return;
       setCurrentStage(3);
       setCurrentLesson(
         execution.lesson,
@@ -69,6 +100,7 @@ export default function LoadingLessonScreen() {
         execution.plan,
         execution.diagnostics
       );
+      recordLessonOpened(execution.lesson, execution.quiz, execution.plan);
       router.replace(`/(learn)/lesson/${execution.lesson.id}`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -129,7 +161,11 @@ export default function LoadingLessonScreen() {
             {isTamil ? 'பாடம் தயாராகிறது' : 'Preparing your lesson'}
           </Text>
           <Text style={[styles.subtext, isTamil && styles.textTamil]}>
-            {isTamil
+            {pendingInput?.documentScopeLabel
+              ? isTamil
+                ? `"${pendingInput.documentScopeLabel}" பாடநூலில் இருந்து ஆதாரங்களைத் தேடிப் பாடம் அமைக்கிறோம்...`
+                : `Retrieving verified passages from "${pendingInput.documentScopeLabel}"...`
+              : isTamil
               ? 'உங்கள் பாடப்பகுதியை எளிய படிகளாக அமைக்கிறோம்...'
               : 'Structuring your textbook content into clear pedagogical steps...'}
           </Text>

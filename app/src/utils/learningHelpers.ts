@@ -1,0 +1,15 @@
+export {
+  buildLessonKeyTakeaways,
+  buildQuizRevisionSummary,
+  computeProgressMetrics,
+  getSubjectDisplayName,
+  getSubjectLessonLabels,
+  getSubjectStarterPrompt,
+  toValidSubjectId,
+  type MinimalQuizAttempt,
+  type MinimalRecentTopic,
+  type ProgressMetrics,
+  type QuizRevisionSummary,
+  type RevisionItem,
+  type SubjectLessonLabels,
+} from '@ai-vathi/shared';

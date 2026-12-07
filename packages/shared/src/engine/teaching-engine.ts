@@ -6,6 +6,17 @@ import { Lesson } from '../schemas/lesson';
 import { TeachingPlan } from '../schemas/teaching-plan';
 import { Quiz } from '../schemas/quiz';
 import { ContentClassification } from '../schemas/classification';
+import {
+  AskScopeSchema,
+  CitationReference,
+  DocumentGroundedContext,
+  RetrievedEvidence,
+} from '../schemas/document';
+import {
+  buildCitationsFromEvidence,
+  sanitizeUntrustedDocumentText,
+  validateGroundedCitations,
+} from '../rag/citation-validator';
 
 import { runInputSanitizationStage } from './stages/input-sanitizer-stage';
 import { runSafetyValidatorStage } from './stages/safety-validator-stage';
@@ -23,6 +34,9 @@ export interface TeachingEngineOptions {
 
 export interface ProcessInputOptions {
   onProgress?: (stage: PipelineStageName) => void;
+  documentGrounding?: DocumentGroundedContext;
+  groundedLessonOverride?: Lesson;
+  groundedQuizOverride?: Quiz;
 }
 
 function generateHexUuid(): string {
@@ -296,6 +310,44 @@ export class TeachingEngine {
 
     const classification: ContentClassification = classificationResult.classification;
 
+    // 3b. DOCUMENT SCOPE, RAG EVIDENCE & UNTRUSTED-TEXT VALIDATION (when document grounding is active)
+    let validatedCitations: CitationReference[] = [];
+    let sanitizedEvidence: RetrievedEvidence[] = [];
+
+    if (runOptions?.documentGrounding) {
+      const grounding = runOptions.documentGrounding;
+
+      const resolvedScope = recordStage('DOCUMENT_SCOPE', () =>
+        AskScopeSchema.parse(grounding.scope)
+      ).result;
+
+      sanitizedEvidence = recordStage('RAG_RETRIEVAL', () =>
+        grounding.retrievedChunks.map((item) => ({
+          ...item,
+          chunk: {
+            ...item.chunk,
+            content: sanitizeUntrustedDocumentText(item.chunk.content),
+          },
+        }))
+      ).result;
+
+      recordStage('EVIDENCE_VALIDATION', () => {
+        if (sanitizedEvidence.length === 0 && !grounding.notFoundInDocument) {
+          throw new Error(`No validated chunks found for scope ${resolvedScope.mode}`);
+        }
+        return sanitizedEvidence.length;
+      });
+
+      const candidateCitations =
+        grounding.citations.length > 0
+          ? grounding.citations
+          : buildCitationsFromEvidence(sanitizedEvidence);
+      validatedCitations = validateGroundedCitations(
+        candidateCitations,
+        sanitizedEvidence
+      ).validCitations;
+    }
+
     // 4. CURRICULUM CONTEXT RESOLUTION
     const curriculum = recordStage('CURRICULUM_CONTEXT', () =>
       runCurriculumResolverStage(classification, {
@@ -353,7 +405,9 @@ export class TeachingEngine {
     try {
       lesson = (
         await recordAsyncStage('LESSON_GENERATION', () =>
-          runLessonGeneratorStage(this.provider, plan, sanitization.sanitizedText)
+          runOptions?.groundedLessonOverride
+            ? Promise.resolve(runOptions.groundedLessonOverride)
+            : runLessonGeneratorStage(this.provider, plan, sanitization.sanitizedText)
         )
       ).result;
       if (lesson.classLevel !== input.classLevel || lesson.board !== input.board) {
@@ -451,15 +505,54 @@ export class TeachingEngine {
 
     // 9. QUIZ GENERATION & VALIDATION
     let quiz: Quiz;
-    const quizResult = (
-      await recordAsyncStage('QUIZ_GENERATION', () =>
-        runQuizGeneratorStage(this.provider, lesson)
-      )
-    ).result;
+    if (runOptions?.groundedQuizOverride) {
+      quiz = {
+        ...runOptions.groundedQuizOverride,
+        lessonId: lesson.id,
+      };
+      notifyProgress('QUIZ_GENERATION');
+      diagnostics.push({
+        stage: 'QUIZ_GENERATION',
+        status: 'passed',
+        durationMs: 1,
+      });
+    } else {
+      const quizResult = (
+        await recordAsyncStage('QUIZ_GENERATION', () =>
+          runQuizGeneratorStage(this.provider, lesson)
+        )
+      ).result;
 
-    quiz = quizResult.quiz;
-    if (!quizResult.isValid) {
-      fallbackUsed = true;
+      quiz = quizResult.quiz;
+      if (!quizResult.isValid) {
+        fallbackUsed = true;
+      }
+    }
+
+    // 9b. CITATION VALIDATION
+    if (runOptions?.documentGrounding) {
+      validatedCitations = recordStage('CITATION_VALIDATION', () => {
+        const res = validateGroundedCitations(
+          validatedCitations.length > 0
+            ? validatedCitations
+            : buildCitationsFromEvidence(sanitizedEvidence),
+          sanitizedEvidence
+        );
+        return res.validCitations;
+      }).result;
+
+      const groundingMode =
+        validatedCitations.length > 0 ? 'document_grounded' : 'general_knowledge';
+      lesson = {
+        ...lesson,
+        groundingMode,
+        citations: validatedCitations,
+      };
+      quiz = {
+        ...quiz,
+        groundingMode,
+        citations: validatedCitations,
+      };
     }
 
     // 10. DELIVERY
@@ -477,6 +570,8 @@ export class TeachingEngine {
       quiz,
       plan,
       classificationResult,
+      documentScope: runOptions?.documentGrounding?.scope,
+      citations: validatedCitations.length > 0 ? validatedCitations : undefined,
       diagnostics,
       fallbackUsed,
     };

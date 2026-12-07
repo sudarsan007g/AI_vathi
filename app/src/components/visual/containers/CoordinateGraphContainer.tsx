@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { CoordinateGraphConfig } from '@ai-vathi/shared';
-import { Palette, Typography, Radii } from '../../../theme/tokens';
+import { Palette, Radii, Typography } from '../../../theme/tokens';
 import { useI18n } from '../../../hooks/useI18n';
 
 interface Props {
@@ -14,14 +15,19 @@ export function CoordinateGraphContainer({ config, caption }: Props) {
   const points = config.points || [];
   const lines = config.lines || [];
 
+  const width = 280;
+  const height = 180;
+  const pad = 22;
   const xRange = Math.max(1, config.xMax - config.xMin);
   const yRange = Math.max(1, config.yMax - config.yMin);
 
-  const toPercentX = (x: number) => Math.min(94, Math.max(6, ((x - config.xMin) / xRange) * 100));
-  const toPercentY = (y: number) => Math.min(92, Math.max(8, ((config.yMax - y) / yRange) * 100));
+  const mapX = (x: number) =>
+    Math.min(width - pad, Math.max(pad, pad + ((x - config.xMin) / xRange) * (width - 2 * pad)));
+  const mapY = (y: number) =>
+    Math.min(height - pad, Math.max(pad, height - pad - ((y - config.yMin) / yRange) * (height - 2 * pad)));
 
-  const xAxisTop = toPercentY(0);
-  const yAxisLeft = toPercentX(0);
+  const xAxisY = mapY(0);
+  const yAxisX = mapX(0);
 
   return (
     <View style={styles.container}>
@@ -35,38 +41,94 @@ export function CoordinateGraphContainer({ config, caption }: Props) {
           </Text>
         </View>
 
-        {/* Plot Area */}
-        <View style={styles.plotBox}>
-          {/* X-axis & Y-axis when 0 lies inside bounds */}
-          {config.yMin <= 0 && config.yMax >= 0 ? (
-            <View style={[styles.xAxis, { top: `${xAxisTop}%` }]} />
-          ) : null}
-          {config.xMin <= 0 && config.xMax >= 0 ? (
-            <View style={[styles.yAxis, { left: `${yAxisLeft}%` }]} />
-          ) : null}
+        <View style={styles.svgFrame}>
+          <Svg width="100%" height={180} viewBox={`0 0 ${width} ${height}`}>
+            {/* Grid frame */}
+            <Rect
+              x={pad}
+              y={pad}
+              width={width - 2 * pad}
+              height={height - 2 * pad}
+              fill={Palette.surfaceSubtle}
+              stroke={Palette.border}
+              strokeWidth={1}
+            />
+            {[0.25, 0.5, 0.75].map((ratio, idx) => {
+              const gx = pad + ratio * (width - 2 * pad);
+              const gy = pad + ratio * (height - 2 * pad);
+              return (
+                <React.Fragment key={idx}>
+                  <Line x1={gx} y1={pad} x2={gx} y2={height - pad} stroke={Palette.border} strokeWidth={0.8} />
+                  <Line x1={pad} y1={gy} x2={width - pad} y2={gy} stroke={Palette.border} strokeWidth={0.8} />
+                </React.Fragment>
+              );
+            })}
 
-          {points.map((pt, idx) => {
-            const leftPct = toPercentX(pt.x);
-            const topPct = toPercentY(pt.y);
-            return (
-              <View
-                key={idx}
-                style={[
-                  styles.pointMarkerWrap,
-                  {
-                    left: `${leftPct}%`,
-                    top: `${topPct}%`,
-                  },
-                ]}
-              >
-                <View style={styles.pointDot} />
-                <Text style={styles.pointLabel}>{pt.label || `(${pt.x}, ${pt.y})`}</Text>
-              </View>
-            );
-          })}
+            {/* Axes */}
+            {config.yMin <= 0 && config.yMax >= 0 ? (
+              <Line
+                x1={pad}
+                y1={xAxisY}
+                x2={width - pad}
+                y2={xAxisY}
+                stroke={Palette.borderStrong}
+                strokeWidth={1.8}
+              />
+            ) : null}
+            {config.xMin <= 0 && config.xMax >= 0 ? (
+              <Line
+                x1={yAxisX}
+                y1={pad}
+                x2={yAxisX}
+                y2={height - pad}
+                stroke={Palette.borderStrong}
+                strokeWidth={1.8}
+              />
+            ) : null}
+
+            {/* Lines (y = slope*x + intercept) */}
+            {lines.map((ln, idx) => {
+              const slope = ln.slope ?? 1;
+              const intercept = ln.intercept ?? 0;
+              const x1 = config.xMin;
+              const y1 = slope * x1 + intercept;
+              const x2 = config.xMax;
+              const y2 = slope * x2 + intercept;
+              return (
+                <Line
+                  key={`line-${idx}`}
+                  x1={mapX(x1)}
+                  y1={mapY(y1)}
+                  x2={mapX(x2)}
+                  y2={mapY(y2)}
+                  stroke={ln.color || Palette.subjectMath}
+                  strokeWidth={2.2}
+                />
+              );
+            })}
+
+            {/* Plotted Points */}
+            {points.map((pt, idx) => {
+              const cx = mapX(pt.x);
+              const cy = mapY(pt.y);
+              return (
+                <React.Fragment key={`pt-${idx}`}>
+                  <Circle cx={cx} cy={cy} r={4.5} fill={Palette.warning} stroke="#FFFFFF" strokeWidth={1.2} />
+                  <SvgText
+                    x={cx + 7}
+                    y={Math.max(pad + 10, cy - 5)}
+                    fill={Palette.textPrimary}
+                    fontSize={10}
+                    fontWeight="bold"
+                  >
+                    {pt.label || `(${pt.x},${pt.y})`}
+                  </SvgText>
+                </React.Fragment>
+              );
+            })}
+          </Svg>
         </View>
 
-        {/* Equations & Plotted Coordinates Summary */}
         <View style={styles.summaryList}>
           {lines.map((ln, idx) => (
             <View key={`line-${idx}`} style={styles.summaryRow}>
@@ -101,7 +163,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
   textTamil: {
-    lineHeight: 21,
+    lineHeight: 22,
   },
   canvas: {
     backgroundColor: Palette.surface,
@@ -112,7 +174,6 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 6,
@@ -128,58 +189,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   rangeText: {
+    fontSize: 11,
     color: Palette.textMuted,
-    fontSize: 10,
     fontWeight: '600',
   },
-  plotBox: {
-    width: '100%',
-    height: 170,
-    backgroundColor: Palette.surfaceElevated,
+  svgFrame: {
     borderRadius: Radii.sm,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    position: 'relative',
     overflow: 'hidden',
     marginBottom: 12,
-  },
-  xAxis: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1.5,
-    backgroundColor: Palette.borderStrong,
-  },
-  yAxis: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 1.5,
-    backgroundColor: Palette.borderStrong,
-  },
-  pointMarkerWrap: {
-    position: 'absolute',
-    transform: [{ translateX: -6 }, { translateY: -6 }],
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  pointDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Palette.subjectMath,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-  },
-  pointLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Palette.textPrimary,
-    backgroundColor: Palette.surface,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
   },
   summaryList: {
     gap: 6,
@@ -187,14 +204,16 @@ const styles = StyleSheet.create({
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 5,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    backgroundColor: Palette.surfaceElevated,
+    borderRadius: Radii.sm,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    gap: 8,
   },
   summaryKey: {
-    fontSize: 12,
+    fontSize: 11,
     color: Palette.textMuted,
+    fontWeight: '700',
   },
   summaryVal: {
     fontSize: 12,
@@ -204,4 +223,3 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
 });
-

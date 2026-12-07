@@ -48,6 +48,15 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 96
         }
+      ],
+      "expo-secure-store",
+      "expo-document-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow AI Vathi to select textbook page photos and handwritten or printed notes.",
+          "cameraPermission": "Allow AI Vathi to photograph textbook pages or study notes."
+        }
       ]
     ],
     "experiments": {

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSession } from '../../../stores/session';
+import { recordQuizAttempt, useLibrary } from '../../../stores/library';
 import { useI18n } from '../../../hooks/useI18n';
 import { Palette, Radii, Typography } from '../../../theme/tokens';
+import { buildQuizRevisionSummary } from '../../../utils/learningHelpers';
 import { ScreenContainer } from '../../../components/common/ScreenContainer';
 import { FormattedText } from '../../../components/common/FormattedText';
 
@@ -32,10 +34,22 @@ export default function QuizScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { currentQuiz, currentLesson, setActiveStepIndex } = useSession();
+  const { findStoredLessonById, openStoredLesson } = useLibrary();
   const { isTamil } = useI18n();
 
-  const quiz = currentQuiz && currentQuiz.lessonId === id ? currentQuiz : null;
-  const lesson = currentLesson && currentLesson.id === id ? currentLesson : null;
+  const storedMatch =
+    (!currentLesson || currentLesson.id !== id) && id ? findStoredLessonById(id) : null;
+
+  useEffect(() => {
+    if (storedMatch && (!currentLesson || currentLesson.id !== id)) {
+      openStoredLesson(storedMatch.lesson, storedMatch.quiz, storedMatch.plan);
+    }
+  }, [storedMatch, currentLesson, id, openStoredLesson]);
+
+  const lesson =
+    currentLesson && currentLesson.id === id ? currentLesson : storedMatch?.lesson ?? null;
+  const quiz =
+    currentQuiz && currentQuiz.lessonId === id ? currentQuiz : storedMatch?.quiz ?? null;
   const questions = quiz?.questions || [];
 
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
@@ -89,13 +103,16 @@ export default function QuizScreen() {
     }));
   };
 
-  const score = questions.reduce(
-    (acc, q) => (selectedAnswers[q.id] === q.correctIndex ? acc + 1 : acc),
-    0
-  );
+  const summary = buildQuizRevisionSummary(lesson, quiz, selectedAnswers, isTamil);
+  const { score, percentage, conceptsToRevise } = summary;
   const answeredCount = Object.keys(selectedAnswers).length;
   const isAllAnswered = answeredCount === questions.length;
-  const percentage = Math.round((score / questions.length) * 100);
+
+  const handleSubmitQuiz = () => {
+    if (!isAllAnswered || isSubmitted) return;
+    recordQuizAttempt(lesson, quiz, selectedAnswers, isTamil);
+    setIsSubmitted(true);
+  };
 
   return (
     <ScreenContainer edges={['bottom', 'left', 'right']} contentContainerStyle={styles.container}>
@@ -141,6 +158,21 @@ export default function QuizScreen() {
             {buildSubjectAwareFeedback(percentage, lesson?.detectedConcept, isTamil)}
           </Text>
 
+          {conceptsToRevise.length > 0 ? (
+            <View style={styles.reviseSection}>
+              <Text style={styles.reviseTag}>
+                {isTamil ? 'மீண்டும் திருத்த வேண்டியவை' : 'CONCEPTS TO REVISE'}
+              </Text>
+              <View style={styles.reviseList}>
+                {conceptsToRevise.map((topic, idx) => (
+                  <View key={idx} style={styles.reviseChip}>
+                    <Text style={styles.reviseChipText}>{topic}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.resultActions}>
             <TouchableOpacity
               style={styles.retakeButton}
@@ -163,11 +195,47 @@ export default function QuizScreen() {
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.homeButton}
-              onPress={() => router.replace('/')}
+              onPress={() => router.replace('/(tabs)/progress')}
             >
-              <Text style={styles.homeButtonText}>{isTamil ? 'முகப்பு' : 'Home'}</Text>
+              <Text style={styles.homeButtonText}>
+                {isTamil ? 'முன்னேற்றம்' : 'Progress'}
+              </Text>
             </TouchableOpacity>
           </View>
+        </View>
+      ) : null}
+
+      {/* Verified Document Sources (when Quiz is Document-Grounded) */}
+      {quiz.citations && quiz.citations.length > 0 ? (
+        <View style={styles.sourcesCard}>
+          <Text style={styles.sourcesTag}>
+            {isTamil
+              ? `பாடநூல் ஆதாரங்கள் (${quiz.citations.length})`
+              : `GROUNDED TEXTBOOK SOURCES (${quiz.citations.length})`}
+          </Text>
+          {quiz.citations.map((cit) => (
+            <TouchableOpacity
+              key={cit.citationId}
+              style={styles.sourceChip}
+              onPress={() =>
+                router.push({
+                  pathname: '/(materials)/reader/[id]',
+                  params: {
+                    id: cit.documentId,
+                    page: cit.pageStart !== null ? String(cit.pageStart) : '1',
+                    highlight: cit.excerpt,
+                  },
+                })
+              }
+            >
+              <Text style={styles.sourceChipMeta} numberOfLines={1}>
+                {cit.documentTitle}
+                {cit.chapter ? ` · ${cit.chapter}` : ''}
+                {cit.pageStart !== null ? ` · Page ${cit.pageStart}` : ''}
+              </Text>
+              <Text style={styles.sourceChipOpen}>{isTamil ? 'திற →' : 'Read →'}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
       ) : null}
 
@@ -300,7 +368,7 @@ export default function QuizScreen() {
         <TouchableOpacity
           disabled={!isAllAnswered}
           style={[styles.submitAction, !isAllAnswered && styles.submitActionDisabled]}
-          onPress={() => setIsSubmitted(true)}
+          onPress={handleSubmitQuiz}
         >
           <Text style={styles.submitActionText}>
             {isAllAnswered
@@ -677,5 +745,75 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  reviseSection: {
+    backgroundColor: Palette.warningBg,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    borderRadius: Radii.sm,
+    padding: 10,
+    gap: 6,
+  },
+  reviseTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Palette.warning,
+    letterSpacing: 0.7,
+  },
+  reviseList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  reviseChip: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    borderRadius: Radii.full,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+  },
+  reviseChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textPrimary,
+  },
+  sourcesCard: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.borderStrong,
+    borderRadius: Radii.md,
+    padding: 12,
+    marginBottom: 14,
+    gap: 8,
+  },
+  sourcesTag: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: Palette.success,
+    letterSpacing: 0.7,
+  },
+  sourceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: Palette.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  sourceChipMeta: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#93C5FD',
+  },
+  sourceChipOpen: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.success,
   },
 });

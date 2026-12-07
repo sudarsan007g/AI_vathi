@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollViewInstance,
@@ -8,14 +8,22 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import {
   AdaptiveController,
   AdaptiveMode,
   SUPPORTED_BOARDS,
 } from '@ai-vathi/shared';
 import { useSession } from '../../../stores/session';
+import { useLibrary } from '../../../stores/library';
 import { useI18n } from '../../../hooks/useI18n';
 import { Palette, Radii } from '../../../theme/tokens';
+import { getSubjectAccentColor } from '../../../theme/subjectColors';
+import {
+  buildLessonKeyTakeaways,
+  getSubjectDisplayName,
+  getSubjectLessonLabels,
+} from '../../../utils/learningHelpers';
 import { ScreenContainer } from '../../../components/common/ScreenContainer';
 import { FormattedText } from '../../../components/common/FormattedText';
 import { ContentBlocksRenderer } from '../../../components/lesson/ContentBlocksRenderer';
@@ -36,6 +44,7 @@ export default function LessonViewerScreen() {
   const {
     currentLesson,
     currentQuiz,
+    currentPlan,
     activeStepIndex,
     setActiveStepIndex,
     adaptiveSession,
@@ -43,21 +52,55 @@ export default function LessonViewerScreen() {
     setAdaptedStep,
     isHydrated,
   } = useSession();
+  const {
+    isHydrated: libraryHydrated,
+    isLessonSaved,
+    toggleSaveLesson,
+    markLessonCompleted,
+    findStoredLessonById,
+    openStoredLesson,
+  } = useLibrary();
   const { isTamil } = useI18n();
 
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const [adaptiveController] = useState(() => new AdaptiveController());
   const [isAdapting, setIsAdapting] = useState(false);
 
-  if (!isHydrated) {
+  const storedMatch =
+    !currentLesson || currentLesson.id !== id
+      ? id
+        ? findStoredLessonById(id)
+        : null
+      : null;
+
+  useEffect(() => {
+    if (isHydrated && libraryHydrated && storedMatch && (!currentLesson || currentLesson.id !== id)) {
+      openStoredLesson(storedMatch.lesson, storedMatch.quiz, storedMatch.plan);
+    }
+  }, [isHydrated, libraryHydrated, storedMatch, currentLesson, id, openStoredLesson]);
+
+  const lesson =
+    currentLesson && currentLesson.id === id
+      ? currentLesson
+      : storedMatch?.lesson ?? null;
+
+  const totalStepsCount = lesson?.steps.length ?? 0;
+  const boundedIndexForEffect =
+    totalStepsCount > 0 ? Math.min(Math.max(0, activeStepIndex), totalStepsCount - 1) : 0;
+
+  useEffect(() => {
+    if (lesson && totalStepsCount > 0 && boundedIndexForEffect === totalStepsCount - 1) {
+      markLessonCompleted(lesson.id);
+    }
+  }, [lesson, totalStepsCount, boundedIndexForEffect, markLessonCompleted]);
+
+  if (!isHydrated || !libraryHydrated) {
     return (
       <ScreenContainer edges={['bottom', 'left', 'right']} scrollable={false} contentContainerStyle={styles.centerWrap}>
         <ActivityIndicator size="large" color={Palette.brandPrimary} />
       </ScreenContainer>
     );
   }
-
-  const lesson = currentLesson && currentLesson.id === id ? currentLesson : null;
 
   if (!lesson) {
     return (
@@ -98,6 +141,14 @@ export default function LessonViewerScreen() {
   const currentStep = steps[boundedIndex];
   const boardInfo = SUPPORTED_BOARDS.find((b) => b.id === lesson.board);
   const boardShort = boardInfo ? boardInfo.shortName : lesson.board.toUpperCase();
+  const subjectLabels = getSubjectLessonLabels(lesson.detectedSubject, isTamil);
+  const subjectAccent = getSubjectAccentColor(lesson.detectedSubject);
+  const takeaways = buildLessonKeyTakeaways(lesson);
+  const activeQuizForLesson =
+    currentQuiz && currentQuiz.lessonId === lesson.id
+      ? currentQuiz
+      : storedMatch?.quiz ?? null;
+  const saved = isLessonSaved(lesson.id);
 
   const currentAdaptedStep =
     currentStep && adaptiveSession?.lessonId === lesson.id
@@ -145,7 +196,9 @@ export default function LessonViewerScreen() {
   };
 
   const quizCount =
-    currentQuiz && currentQuiz.lessonId === lesson.id ? currentQuiz.questions.length : 0;
+    activeQuizForLesson && activeQuizForLesson.lessonId === lesson.id
+      ? activeQuizForLesson.questions.length
+      : 0;
 
   return (
     <ScreenContainer
@@ -156,18 +209,37 @@ export default function LessonViewerScreen() {
       {/* Top Meta Row */}
       <View style={styles.topMetaRow}>
         <View style={styles.metaPill}>
-          <Text style={styles.subjectMeta}>
-            {lesson.detectedSubject.toUpperCase()} ·{' '}
+          <Text style={[styles.subjectMeta, { color: subjectAccent }]}>
+            {getSubjectDisplayName(lesson.detectedSubject, isTamil).toUpperCase()} ·{' '}
             {isTamil ? `வகுப்பு ${lesson.classLevel}` : `CLASS ${lesson.classLevel}`} · {boardShort}
           </Text>
         </View>
-        <TouchableOpacity
-          style={styles.homeChip}
-          onPress={() => router.replace('/')}
-          hitSlop={8}
-        >
-          <Text style={styles.homeChipText}>{isTamil ? 'முகப்பு' : 'Home'}</Text>
-        </TouchableOpacity>
+        <View style={styles.topActionsRow}>
+          <TouchableOpacity
+            style={[styles.saveChip, saved && styles.saveChipActive]}
+            onPress={() => toggleSaveLesson(lesson, activeQuizForLesson, currentPlan ?? storedMatch?.plan ?? null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={saved ? 'Remove from Saved Lessons' : 'Save Lesson'}
+          >
+            <Ionicons
+              name={saved ? 'bookmark' : 'bookmark-outline'}
+              size={14}
+              color={saved ? '#FFFFFF' : '#60A5FA'}
+            />
+            <Text style={[styles.saveChipText, saved && styles.saveChipTextActive]}>
+              {saved ? (isTamil ? 'சேமிக்கப்பட்டது' : 'Saved') : isTamil ? 'சேமி' : 'Save'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.homeChip}
+            onPress={() => router.replace('/')}
+            hitSlop={8}
+          >
+            <Text style={styles.homeChipText}>{isTamil ? 'முகப்பு' : 'Home'}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Chapter Title & Concept */}
@@ -176,15 +248,23 @@ export default function LessonViewerScreen() {
         <Text style={[styles.conceptTitle, isTamil && styles.conceptTitleTamil]}>
           {lesson.detectedConcept}
         </Text>
+        {lesson.groundingMode === 'document_grounded' ? (
+          <View style={styles.groundedPill}>
+            <Ionicons name="shield-checkmark-outline" size={14} color="#34D399" />
+            <Text style={styles.groundedPillText}>
+              {isTamil
+                ? 'உங்கள் பாடநூல் ஆதாரங்களின் அடிப்படையில் உருவாக்கப்பட்டது'
+                : 'Grounded in your uploaded study material'}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      {/* 1. THE BIG IDEA */}
+      {/* 1. SUBJECT-ADAPTED BIG IDEA */}
       <View style={styles.bigIdeaSection}>
         <View style={styles.sectionTagRow}>
           <Text style={styles.sectionCategoryTag}>1</Text>
-          <Text style={styles.sectionLabel}>
-            {isTamil ? 'முக்கியக் கருத்து · THE BIG IDEA' : 'THE BIG IDEA'}
-          </Text>
+          <Text style={styles.sectionLabel}>{subjectLabels.bigIdeaTag}</Text>
         </View>
         <Text style={[styles.bigIdeaHeading, isTamil && styles.textTamil]}>
           {lesson.bigIdea.title}
@@ -195,15 +275,15 @@ export default function LessonViewerScreen() {
         />
       </View>
 
-      {/* 2. WHY IT HAPPENS — Step Progress & Breakdown */}
+      {/* 2. SUBJECT-ADAPTED STEP BREAKDOWN */}
       {currentStep ? (
         <>
           <View style={styles.stepProgressContainer}>
             <View style={styles.stepProgressTop}>
               <Text style={styles.stepProgressTitle}>
                 {isTamil
-                  ? `2. விளக்கம் · படி ${boundedIndex + 1} / ${steps.length}`
-                  : `2. WHY IT HAPPENS · STEP ${boundedIndex + 1} OF ${steps.length}`}
+                  ? `2. ${subjectLabels.stepsTag} · படி ${boundedIndex + 1} / ${steps.length}`
+                  : `2. ${subjectLabels.stepsTag} · STEP ${boundedIndex + 1} OF ${steps.length}`}
               </Text>
               <TouchableOpacity
                 onPress={() =>
@@ -341,12 +421,10 @@ export default function LessonViewerScreen() {
         </>
       ) : null}
 
-      {/* 4. TRY AN EXAMPLE */}
+      {/* 3. EXAMPLES */}
       {lesson.examples && lesson.examples.length > 0 ? (
         <View style={styles.editorialSection}>
-          <Text style={styles.editorialSectionTag}>
-            {isTamil ? '4. எடுத்துக்காட்டு · TRY AN EXAMPLE' : '4. TRY AN EXAMPLE · WORKED CASE'}
-          </Text>
+          <Text style={styles.editorialSectionTag}>{`3. ${subjectLabels.examplesTag}`}</Text>
           {lesson.examples.map((eg, idx) => (
             <View key={idx} style={styles.workedExampleBox}>
               <Text style={[styles.workedExampleTitle, isTamil && styles.textTamil]}>
@@ -358,12 +436,10 @@ export default function LessonViewerScreen() {
         </View>
       ) : null}
 
-      {/* 5. EVERYDAY ANALOGY */}
+      {/* 4. ANALOGIES */}
       {lesson.analogies && lesson.analogies.length > 0 ? (
         <View style={styles.editorialSection}>
-          <Text style={styles.editorialSectionTag}>
-            {isTamil ? '5. அன்றாட உவமை · EVERYDAY ANALOGY' : '5. EVERYDAY ANALOGY'}
-          </Text>
+          <Text style={styles.editorialSectionTag}>{`4. ${subjectLabels.analogyTag}`}</Text>
           <View style={styles.analogyList}>
             {lesson.analogies.map((an, idx) => (
               <View key={idx} style={styles.analogyBox}>
@@ -400,16 +476,31 @@ export default function LessonViewerScreen() {
         </View>
       ) : null}
 
-      {/* Real-World Connection & Chapter Recap */}
+      {/* Real-World Connection, Key Takeaways & Chapter Recap */}
       {lesson.realWorldConnection ? (
         <View style={styles.realWorldBox}>
-          <Text style={styles.realWorldTag}>
-            {isTamil ? 'நடைமுறை உலகத் தொடர்பு' : 'REAL-WORLD CONNECTION'}
-          </Text>
+          <Text style={styles.realWorldTag}>{subjectLabels.realWorldTag}</Text>
           <FormattedText
             text={lesson.realWorldConnection}
             style={[styles.summaryText, isTamil && styles.textTamil]}
           />
+        </View>
+      ) : null}
+
+      {takeaways.length > 0 ? (
+        <View style={styles.takeawaysSection}>
+          <Text style={styles.takeawaysTag}>{subjectLabels.takeawaysTag}</Text>
+          <View style={styles.takeawaysList}>
+            {takeaways.map((point, idx) => (
+              <View key={idx} style={styles.takeawayRow}>
+                <Text style={styles.takeawayDot}>•</Text>
+                <FormattedText
+                  text={point}
+                  style={[styles.takeawayText, isTamil && styles.textTamil]}
+                />
+              </View>
+            ))}
+          </View>
         </View>
       ) : null}
 
@@ -421,11 +512,58 @@ export default function LessonViewerScreen() {
         />
       </View>
 
-      {/* 6. STILL CONFUSED? — Adaptive Teaching Controls */}
+      {/* Verified Source Citations (when Lesson is Document-Grounded) */}
+      {lesson.citations && lesson.citations.length > 0 ? (
+        <View style={styles.citationsSection}>
+          <Text style={styles.citationsTag}>
+            {isTamil
+              ? `சரிபார்க்கப்பட்ட பாடநூல் ஆதாரங்கள் (${lesson.citations.length})`
+              : `VERIFIED SOURCE CITATIONS (${lesson.citations.length})`}
+          </Text>
+          {lesson.citations.map((cit) => (
+            <TouchableOpacity
+              key={cit.citationId}
+              style={styles.citationCard}
+              activeOpacity={0.82}
+              onPress={() =>
+                router.push({
+                  pathname: '/(materials)/reader/[id]',
+                  params: {
+                    id: cit.documentId,
+                    page: cit.pageStart !== null ? String(cit.pageStart) : '1',
+                    highlight: cit.excerpt,
+                  },
+                })
+              }
+            >
+              <View style={styles.citationRow}>
+                <Text style={styles.citationMeta} numberOfLines={1}>
+                  {cit.documentTitle}
+                  {cit.chapter ? ` · ${cit.chapter}` : ''}
+                  {cit.pageStart !== null ? ` · Page ${cit.pageStart}` : ''}
+                </Text>
+                <Text style={styles.citationOpenLink}>
+                  {isTamil ? 'திற →' : 'Read Page →'}
+                </Text>
+              </View>
+              <Text style={styles.citationExcerpt} numberOfLines={2}>
+                “{cit.excerpt}”
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : null}
+
+      {/* STILL CONFUSED? — Adaptive Teaching Controls */}
       <View style={styles.confusedCard}>
-        <Text style={styles.confusedTag}>
-          {isTamil ? '6. இன்னும் குழப்பமாக உள்ளதா?' : '6. STILL CONFUSED?'}
-        </Text>
+        <View style={styles.confusedTopRow}>
+          <Text style={styles.confusedTag}>
+            {isTamil ? 'இன்னும் குழப்பமாக உள்ளதா?' : 'STILL CONFUSED?'}
+          </Text>
+          <Text style={styles.activeModeBadge}>
+            {isTamil ? MODE_LABELS[activeMode].ta : MODE_LABELS[activeMode].en}
+          </Text>
+        </View>
         <Text style={[styles.confusedTitle, isTamil && styles.textTamil]}>
           {isTamil
             ? 'இதே கருத்தை வேறொரு எளிய கோணத்தில் கற்கலாம்'
@@ -1109,5 +1247,147 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  topActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  saveChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.brandPrimary,
+    borderRadius: Radii.sm,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  saveChipActive: {
+    backgroundColor: Palette.brandPrimary,
+    borderColor: Palette.brandPrimary,
+  },
+  saveChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#60A5FA',
+  },
+  saveChipTextActive: {
+    color: '#FFFFFF',
+  },
+  takeawaysSection: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.borderStrong,
+    borderRadius: Radii.lg,
+    padding: 16,
+    marginBottom: 16,
+    gap: 10,
+  },
+  takeawaysTag: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Palette.success,
+    letterSpacing: 0.7,
+  },
+  takeawaysList: {
+    gap: 8,
+  },
+  takeawayRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  takeawayDot: {
+    color: Palette.success,
+    fontWeight: '800',
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  takeawayText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 21,
+    color: Palette.textPrimary,
+  },
+  confusedTopRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+  },
+  activeModeBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#60A5FA',
+    backgroundColor: Palette.brandLight,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: Radii.full,
+  },
+  groundedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    borderRadius: Radii.full,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginTop: 8,
+    alignSelf: 'flex-start',
+  },
+  groundedPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#34D399',
+  },
+  citationsSection: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.borderStrong,
+    borderRadius: Radii.lg,
+    padding: 16,
+    marginBottom: 16,
+    gap: 10,
+  },
+  citationsTag: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#60A5FA',
+    letterSpacing: 0.7,
+  },
+  citationCard: {
+    backgroundColor: Palette.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radii.md,
+    padding: 11,
+    gap: 5,
+  },
+  citationRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  citationMeta: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#93C5FD',
+  },
+  citationOpenLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.success,
+  },
+  citationExcerpt: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Palette.textSecondary,
   },
 });

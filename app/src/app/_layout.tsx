@@ -9,6 +9,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Palette } from '../theme/tokens';
 import { loadStoredPreferences } from '../stores/preferences';
 import { loadStoredSession } from '../stores/session';
+import { loadStoredLibrary } from '../stores/library';
+import { loadDocumentsCache } from '../stores/documents';
 
 SystemUI.setBackgroundColorAsync(Palette.bg).catch(() => {
   // Ignore on environments where root window background cannot be updated dynamically
@@ -18,6 +20,8 @@ export default function RootLayout() {
   useEffect(() => {
     void loadStoredPreferences();
     void loadStoredSession();
+    void loadStoredLibrary();
+    void loadDocumentsCache();
   }, []);
 
   return (
@@ -41,9 +45,8 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen
-          name="index"
+          name="(tabs)"
           options={{
-            title: 'AI Vathi',
             headerShown: false,
           }}
         />
@@ -60,7 +63,7 @@ export default function RootLayout() {
           }}
         />
         <Stack.Screen
-          name="(settings)"
+          name="(materials)"
           options={{
             headerShown: false,
           }}

@@ -8,6 +8,7 @@ import {
 } from '@ai-vathi/shared';
 import { UserPreferences } from '../stores/preferences';
 import { PendingLessonInput, setPendingDraftText, setPendingInput } from '../stores/session';
+import { generateGroundedLesson } from './apiClient';
 
 export type QueueLessonOutcome =
   | { status: 'queued'; pending: PendingLessonInput }
@@ -82,7 +83,32 @@ export async function executeTeachingPipeline(
   input: PendingLessonInput,
   onProgress?: (stage: PipelineStageName) => void
 ): Promise<PipelineExecutionResult> {
+  if (input.documentScope && input.documentScope.mode !== 'general') {
+    onProgress?.('DOCUMENT_SCOPE');
+    onProgress?.('RAG_RETRIEVAL');
+    const res = await generateGroundedLesson({
+      question: input.text,
+      scope: input.documentScope,
+      language: input.language,
+      classLevel: input.classLevel,
+      board: input.board,
+    });
+    onProgress?.('EVIDENCE_VALIDATION');
+    onProgress?.('LESSON_GENERATION');
+    onProgress?.('CITATION_VALIDATION');
+    onProgress?.('DELIVERY');
+    return res.execution;
+  }
+
   const engine = new TeachingEngine();
-  return engine.processInput(input, { onProgress });
+  return engine.processInput(
+    {
+      text: input.text,
+      classLevel: input.classLevel,
+      board: input.board,
+      language: input.language,
+    },
+    { onProgress }
+  );
 }
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CitationReferenceSchema } from './document';
 
 export const QuizQuestionSchema = z.object({
   id: z.string(),
@@ -17,6 +18,8 @@ export type QuizQuestion = z.infer<typeof QuizQuestionSchema>;
 export const QuizSchema = z.object({
   lessonId: z.string().uuid(),
   questions: z.array(QuizQuestionSchema).min(1).max(5),
+  groundingMode: z.enum(['document_grounded', 'general_knowledge']).optional(),
+  citations: z.array(CitationReferenceSchema).optional(),
 });
 
 export type Quiz = z.infer<typeof QuizSchema>;
